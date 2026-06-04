@@ -12,6 +12,11 @@ import { HiOutlineUpload, HiOutlineDocumentText, HiOutlineX, HiOutlinePhotograph
 import { formatSectionName } from '../utils/sectionDisplay';
 
 const CERT_TYPES = ['Academic', 'Sports', 'Cultural', 'Technical', 'Workshop', 'Seminar', 'Internship', 'Online Course', 'Competition', 'Other'];
+const PROOF_TYPES = [
+  { value: 'qr_attached', label: 'QR attached in the certificate' },
+  { value: 'link', label: 'Link' },
+  { value: 'no_online_proof', label: 'No online proof' },
+];
 
 const UploadCertificate = () => {
   const dispatch = useDispatch();
@@ -21,12 +26,13 @@ const UploadCertificate = () => {
   const [sections, setSections] = useState([]);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [ackFile, setAckFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     studentName: user?.name || '', usn: user?.usn || '',
     department: user?.department?._id || '', section: user?.section?._id || '',
-    semester: user?.semester || '', courseName: '', certificateName: '',
-    certificateType: '', issueDate: '', issuedBy: '', description: '',
+    semester: user?.semester || '', certificateName: '',
+    certificateType: '', issueDate: '', proofOfCertificateType: '', proofOfCertificateLink: '', issuedBy: '', description: '',
   });
 
   useEffect(() => {
@@ -50,19 +56,38 @@ const UploadCertificate = () => {
     }
   }, []);
 
+  const onAckDrop = useCallback((accepted) => {
+    if (accepted[0]) {
+      setAckFile(accepted[0]);
+    }
+  }, []);
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop, accept: { 'application/pdf': ['.pdf'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/png': ['.png'] },
     maxSize: 10 * 1024 * 1024, maxFiles: 1,
     onDropRejected: () => toast.error('Invalid file. Max 10MB, PDF/JPG/PNG only'),
   });
 
+  const { getRootProps: getAckRootProps, getInputProps: getAckInputProps, isDragActive: isAckDragActive } = useDropzone({
+    onDrop: onAckDrop,
+    accept: { 'application/pdf': ['.pdf'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/png': ['.png'] },
+    maxSize: 10 * 1024 * 1024,
+    maxFiles: 1,
+    onDropRejected: () => toast.error('Invalid acknowledgement file. Max 10MB, PDF/JPG/PNG only'),
+  });
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!file) return toast.error('Please upload a certificate file');
+    if (!form.proofOfCertificateType) return toast.error('Please select proof of certificate');
+    if (form.proofOfCertificateType === 'link' && !form.proofOfCertificateLink.trim()) {
+      return toast.error('Please paste the proof link');
+    }
     setSubmitting(true);
     const formData = new FormData();
     Object.entries(form).forEach(([k, v]) => { if (v) formData.append(k, v); });
     formData.append('certificateFile', file);
+    if (ackFile) formData.append('acknowledgementFile', ackFile);
 
     const result = await dispatch(uploadCertificate(formData));
     setSubmitting(false);
@@ -113,6 +138,32 @@ const UploadCertificate = () => {
           )}
         </div>
 
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <h3 className="text-lg font-semibold text-primary-900 mb-4">Acknowledgement of Fee Paid</h3>
+          <p className="text-sm text-primary-500 mb-4">Optional file upload for fee payment acknowledgement.</p>
+          {!ackFile ? (
+            <div {...getAckRootProps()} className={`border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all ${isAckDragActive ? 'border-primary-500 bg-blue-50' : 'border-gray-300 hover:border-primary-500/50'}`}>
+              <input {...getAckInputProps()} />
+              <HiOutlinePhotograph className="w-10 h-10 mx-auto text-primary-400 mb-3" />
+              <p className="text-primary-900 font-semibold">Drag & drop acknowledgement file here</p>
+              <p className="text-primary-600 text-sm mt-2">or click to browse • PDF, JPG, PNG (Max 10MB)</p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-4 p-4 rounded-xl bg-blue-50 border border-blue-100 shadow-sm">
+              <div className="w-16 h-16 rounded-lg bg-primary-100 flex items-center justify-center">
+                <HiOutlineDocumentText className="w-8 h-8 text-primary-600" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-primary-900 truncate">{ackFile.name}</p>
+                <p className="text-xs text-primary-600">{(ackFile.size / 1024 / 1024).toFixed(2)} MB</p>
+              </div>
+              <button type="button" onClick={() => setAckFile(null)} className="p-2 rounded-lg text-primary-600 hover:text-danger-600 hover:bg-danger-50 transition-colors">
+                <HiOutlineX className="w-5 h-5" />
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* Certificate Details */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
           <h3 className="text-lg font-semibold text-primary-900 mb-6">Certificate Details</h3>
@@ -137,7 +188,6 @@ const UploadCertificate = () => {
                 {[1,2,3,4,5,6,7,8].map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
-            <div><label className={labelClass}>Course Name *</label><input type="text" value={form.courseName} onChange={e => setForm({...form, courseName: e.target.value})} className={inputClass} required /></div>
             <div><label className={labelClass}>Certificate Name *</label><input type="text" value={form.certificateName} onChange={e => setForm({...form, certificateName: e.target.value})} className={inputClass} required /></div>
             <div><label className={labelClass}>Certificate Type *</label>
               <select value={form.certificateType} onChange={e => setForm({...form, certificateType: e.target.value})} className={inputClass} required>
@@ -145,6 +195,25 @@ const UploadCertificate = () => {
                 {CERT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
+            <div><label className={labelClass}>Proof of Certificate *</label>
+              <select value={form.proofOfCertificateType} onChange={e => setForm({...form, proofOfCertificateType: e.target.value, proofOfCertificateLink: e.target.value === 'link' ? form.proofOfCertificateLink : ''})} className={inputClass} required>
+                <option value="">Select Proof Type</option>
+                {PROOF_TYPES.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+              </select>
+            </div>
+            {form.proofOfCertificateType === 'link' && (
+              <div className="md:col-span-2">
+                <label className={labelClass}>Proof Link *</label>
+                <input
+                  type="url"
+                  value={form.proofOfCertificateLink}
+                  onChange={e => setForm({...form, proofOfCertificateLink: e.target.value})}
+                  className={inputClass}
+                  placeholder="Paste the verification link"
+                  required
+                />
+              </div>
+            )}
             <div><label className={labelClass}>Issue Date *</label><input type="date" value={form.issueDate} onChange={e => setForm({...form, issueDate: e.target.value})} className={inputClass} required /></div>
             <div><label className={labelClass}>Issued By *</label><input type="text" value={form.issuedBy} onChange={e => setForm({...form, issuedBy: e.target.value})} className={inputClass} placeholder="Organization name" required /></div>
           </div>

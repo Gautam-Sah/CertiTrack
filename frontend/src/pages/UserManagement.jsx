@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import api from '../services/api';
 import ConfirmModal from '../components/ConfirmModal';
+import ModalShell from '../components/ModalShell';
 import toast from 'react-hot-toast';
 import { HiOutlineSearch, HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineKey, HiOutlineX, HiOutlineChevronLeft, HiOutlineChevronRight } from 'react-icons/hi';
 import { formatSectionName, sortSectionsNaturally } from '../utils/sectionDisplay';
@@ -168,9 +169,8 @@ const UserManagement = () => {
       )}
 
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowForm(false)} />
-          <div className="relative bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl animate-fade-in border border-gray-200 max-h-[90vh] overflow-y-auto">
+        <ModalShell onClose={() => setShowForm(false)} align="start">
+          <div className="relative bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl animate-fade-in border border-gray-200 max-h-[calc(100vh-2rem)] overflow-y-auto">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-semibold text-primary-900">{editing ? 'Edit' : 'Create'} User</h3>
               <button onClick={() => setShowForm(false)} className="text-primary-600 hover:text-primary-800"><HiOutlineX className="w-5 h-5" /></button>
@@ -207,15 +207,14 @@ const UserManagement = () => {
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       <ConfirmModal isOpen={delModal.open} onClose={() => setDelModal({open:false,id:null})} onConfirm={handleDelete} title="Delete User" message="This will permanently delete the user and all their certificates." confirmText="Delete" />
 
       {resetModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setResetModal({open:false,id:null})} />
-          <div className="relative bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl animate-fade-in border border-gray-200">
+        <ModalShell onClose={() => setResetModal({open:false,id:null})}>
+          <div className="relative bg-white rounded-2xl p-6 w-full max-w-sm max-h-[calc(100vh-2rem)] overflow-y-auto shadow-2xl animate-fade-in border border-gray-200">
             <h3 className="text-lg font-semibold text-primary-900 mb-4">Reset Password</h3>
             <input type="password" value={newPw} onChange={e => setNewPw(e.target.value)} placeholder="New password (min 6)" className={`${ic} mb-4`} minLength={6} />
             <div className="flex justify-end gap-3">
@@ -223,7 +222,7 @@ const UserManagement = () => {
               <button onClick={handleReset} disabled={newPw.length < 6} className="px-4 py-2 text-sm bg-warning-500 text-white rounded-xl disabled:opacity-50">Reset</button>
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

@@ -6,7 +6,8 @@ const { body } = require('express-validator');
 const { validate } = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const {
-  register, login, refreshAccessToken, logout, getMe, updateProfile, changePassword,
+  register, login, verifyLoginOtp, verifyEmail, resendEmailVerification,
+  refreshAccessToken, logout, getMe, updateProfile, changePassword,
 } = require('../controllers/authController');
 
 router.post('/register', [
@@ -21,6 +22,20 @@ router.post('/login', [
   body('email').isEmail().withMessage('Valid email is required'),
   body('password').notEmpty().withMessage('Password is required'),
 ], validate, login);
+
+router.post('/login/verify-otp', [
+  body('challengeToken').notEmpty().withMessage('Challenge token is required'),
+  body('otp').isLength({ min: 6, max: 6 }).withMessage('Valid OTP is required'),
+], validate, verifyLoginOtp);
+
+router.post('/verify-email', [
+  body('email').isEmail().withMessage('Valid email is required'),
+  body('otp').isLength({ min: 6, max: 6 }).withMessage('Valid OTP is required'),
+], validate, verifyEmail);
+
+router.post('/resend-email-verification', [
+  body('email').isEmail().withMessage('Valid email is required'),
+], validate, resendEmailVerification);
 
 router.post('/refresh', refreshAccessToken);
 router.post('/logout', protect, logout);

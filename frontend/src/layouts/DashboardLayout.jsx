@@ -1,17 +1,18 @@
 // ============================================
 // CertiTrack - Dashboard Layout with Sidebar
 // ============================================
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { logoutUser } from '../store/slices/authSlice';
 import { toggleTheme, toggleSidebar } from '../store/slices/uiSlice';
 import toast from 'react-hot-toast';
+import api from '../services/api';
 import {
   HiOutlineHome, HiOutlineUpload, HiOutlineDocumentText,
   HiOutlineUsers, HiOutlineUser, HiOutlineLogout,
   HiOutlineSun, HiOutlineMoon, HiOutlineMenu, HiOutlineX,
-  HiOutlineAcademicCap, HiOutlineOfficeBuilding, HiOutlineChartBar,
+  HiOutlineAcademicCap, HiOutlineOfficeBuilding, HiOutlineChartBar, HiOutlineBell,
 } from 'react-icons/hi';
 
 const DashboardLayout = () => {
@@ -20,6 +21,37 @@ const DashboardLayout = () => {
   const { user } = useSelector((s) => s.auth);
   const { theme, sidebarOpen } = useSelector((s) => s.ui);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const role = user?.role || 'student';
+  const prefix = `/${role}`;
+
+  useEffect(() => {
+    if (role !== 'student') return;
+
+    let active = true;
+
+    const loadUnreadCount = async () => {
+      try {
+        const { data } = await api.get('/notifications');
+        if (active) setUnreadCount(data?.data?.unreadCount || 0);
+      } catch {
+        if (active) setUnreadCount(0);
+      }
+    };
+
+    loadUnreadCount();
+    const interval = setInterval(loadUnreadCount, 60000);
+    const handleUnreadUpdate = (event) => {
+      setUnreadCount(Number(event.detail) || 0);
+    };
+    window.addEventListener('notifications:unread-count', handleUnreadUpdate);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('notifications:unread-count', handleUnreadUpdate);
+    };
+  }, [role]);
 
   const handleLogout = async () => {
     await dispatch(logoutUser());
@@ -27,14 +59,12 @@ const DashboardLayout = () => {
     navigate('/login');
   };
 
-  const role = user?.role || 'student';
-  const prefix = `/${role}`;
-
   const navItems = {
     student: [
       { to: `${prefix}/dashboard`, icon: HiOutlineHome, label: 'Dashboard' },
       { to: `${prefix}/upload`, icon: HiOutlineUpload, label: 'Upload Certificate' },
       { to: `${prefix}/certificates`, icon: HiOutlineDocumentText, label: 'My Certificates' },
+      { to: `${prefix}/notifications`, icon: HiOutlineBell, label: 'Notifications' },
       { to: `${prefix}/profile`, icon: HiOutlineUser, label: 'Profile' },
     ],
     faculty: [
@@ -93,8 +123,15 @@ const DashboardLayout = () => {
         <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
           {items.map((item) => (
             <NavLink key={item.to} to={item.to} className={linkClass} onClick={() => mobile && setMobileOpen(false)}>
-              <item.icon className="w-5 h-5 flex-shrink-0" />
-              <span>{item.label}</span>
+              <span className="relative flex items-center gap-3">
+                <item.icon className="w-5 h-5 flex-shrink-0" />
+                <span>{item.label}</span>
+                {item.label === 'Notifications' && unreadCount > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-danger-600 text-white text-[11px] font-bold flex items-center justify-center">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </span>
             </NavLink>
           ))}
         </nav>
@@ -130,6 +167,20 @@ const DashboardLayout = () => {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {role === 'student' && (
+              <NavLink
+                to="/student/notifications"
+                className="relative w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-primary-700 flex items-center justify-center hover:bg-blue-100 transition-colors"
+                title="Notifications"
+              >
+                <HiOutlineBell className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1.5 rounded-full bg-danger-600 text-white text-[11px] font-bold flex items-center justify-center shadow-sm">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </NavLink>
+            )}
             <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-100">
               <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center text-white text-sm font-bold shadow-sm">
                 {user?.name?.charAt(0).toUpperCase()}

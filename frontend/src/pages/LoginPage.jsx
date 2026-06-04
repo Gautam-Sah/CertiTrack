@@ -1,7 +1,11 @@
 import { useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { useDispatch, useSelector } from "react-redux"
-import { loginUser, logoutUser, clearError } from "../store/slices/authSlice"
+import {
+  loginUser,
+  logoutUser,
+  clearError,
+} from "../store/slices/authSlice"
 import toast from "react-hot-toast"
 import {
   HiOutlineAcademicCap,
@@ -15,6 +19,7 @@ import {
 
 const LoginPage = () => {
   const dispatch = useDispatch()
+  const navigate = useNavigate()
   const { isLoading, error } = useSelector((s) => s.auth)
   const [showPw, setShowPw] = useState(false)
   const [role, setRole] = useState("student") // 'student', 'faculty', 'admin'
@@ -38,12 +43,16 @@ const LoginPage = () => {
     dispatch(clearError())
     const result = await dispatch(loginUser(form))
     if (loginUser.fulfilled.match(result)) {
-      const loggedInUser = result.payload
+      const loggedInUser = result.payload.user
       if (loggedInUser.role !== role) {
         toast.error(`Access denied. Authorized only for ${role}s.`)
         dispatch(logoutUser())
-      } else {
+      } else if (loggedInUser.role !== "student") {
         toast.success("Login successful!")
+        navigate(`/${loggedInUser.role}/dashboard`, { replace: true })
+      } else {
+        navigate("/login/otp")
+        toast.success("OTP sent to your email")
       }
     } else {
       toast.error(result.payload || "Login failed")

@@ -37,7 +37,6 @@ const certificateSchema = new mongoose.Schema(
     },
     courseName: {
       type: String,
-      required: [true, 'Course name is required'],
       trim: true,
     },
     certificateName: {
@@ -64,6 +63,15 @@ const certificateSchema = new mongoose.Schema(
     issueDate: {
       type: Date,
       required: [true, 'Issue date is required'],
+    },
+    proofOfCertificateType: {
+      type: String,
+      required: [true, 'Proof of certificate is required'],
+      enum: ['qr_attached', 'link', 'no_online_proof'],
+    },
+    proofOfCertificateLink: {
+      type: String,
+      trim: true,
     },
     issuedBy: {
       type: String,
@@ -96,6 +104,19 @@ const certificateSchema = new mongoose.Schema(
     previewImageKey: {
       type: String,
     },
+    acknowledgementFileUrl: {
+      type: String,
+    },
+    acknowledgementFileKey: {
+      type: String,
+    },
+    acknowledgementFileType: {
+      type: String,
+      enum: ['pdf', 'jpg', 'jpeg', 'png'],
+    },
+    acknowledgementFileSize: {
+      type: Number,
+    },
     status: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
@@ -111,6 +132,39 @@ const certificateSchema = new mongoose.Schema(
     reviewNote: {
       type: String,
       trim: true,
+    },
+    verificationStatus: {
+      type: String,
+      enum: ['pending', 'verified', 'mismatch', 'inconclusive', 'needs_review'],
+      default: 'pending',
+    },
+    verificationScore: {
+      type: Number,
+      min: 0,
+      max: 100,
+    },
+    verificationMethod: {
+      type: String,
+      enum: ['qr_attached', 'link', 'no_online_proof'],
+    },
+    verificationSummary: {
+      type: String,
+      trim: true,
+    },
+    verifiedAt: {
+      type: Date,
+    },
+    verificationNotes: {
+      type: String,
+      trim: true,
+    },
+    matchedFields: {
+      type: [String],
+      default: [],
+    },
+    mismatchedFields: {
+      type: [String],
+      default: [],
     },
   },
   {

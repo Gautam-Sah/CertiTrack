@@ -2,6 +2,7 @@
 // CertiTrack - Auth Controller
 // ============================================
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const User = require('../models/User');
 const { asyncHandler, ApiError } = require('../middleware/errorHandler');
 const {
@@ -11,6 +12,19 @@ const {
   clearAuthCookies,
 } = require('../services/tokenService');
 const { logActivity } = require('../services/activityService');
+const { sendEmail, buildOtpEmail } = require('../services/emailService');
+
+const otpExpiresInMinutes = Number(process.env.AUTH_OTP_EXPIRY_MINUTES || 10);
+
+const createOtp = () => String(crypto.randomInt(100000, 1000000));
+const hashOtp = (otp) => crypto.createHash('sha256').update(String(otp)).digest('hex');
+
+const issueLoginChallenge = (user) =>
+  jwt.sign(
+    { id: user._id.toString(), purpose: 'login_otp' },
+    process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
 
 /**
  * @desc    Register a new student
@@ -40,16 +54,24 @@ const register = asyncHandler(async (req, res) => {
     phone,
   });
 
-  // Generate tokens
-  const accessToken = generateAccessToken(user._id);
-  const refreshToken = generateRefreshToken(user._id);
-
-  // Save refresh token
-  user.refreshToken = refreshToken;
+  const otp = createOtp();
+  user.emailVerificationOtpHash = hashOtp(otp);
+  user.emailVerificationOtpExpiresAt = new Date(Date.now() + otpExpiresInMinutes * 60 * 1000);
   await user.save({ validateBeforeSave: false });
 
-  // Set cookies
-  setAuthCookies(res, accessToken, refreshToken);
+  const verificationEmail = buildOtpEmail({
+    title: 'Verify Your Email',
+    intro: 'Use this code to verify your CertiTrack student account.',
+    otp,
+    expiryMinutes: otpExpiresInMinutes,
+    actionLabel: 'email verification',
+  });
+
+  await sendEmail({
+    to: user.email,
+    subject: 'Verify your CertiTrack email',
+    ...verificationEmail,
+  });
 
   // Log activity
   await logActivity({
@@ -68,10 +90,10 @@ const register = asyncHandler(async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message: 'Registration successful',
+    message: 'Registration successful. Please verify your email before logging in.',
     data: {
       user: userResponse,
-      accessToken,
+      requiresEmailVerification: true,
     },
   });
 });
@@ -100,18 +122,118 @@ const login = asyncHandler(async (req, res) => {
     throw new ApiError(401, 'Invalid email or password');
   }
 
-  // Generate tokens
-  const accessToken = generateAccessToken(user._id);
-  const refreshToken = generateRefreshToken(user._id);
+  if (user.role === 'student' && !user.emailVerified) {
+    throw new ApiError(403, 'Email not verified. Please verify your email first.');
+  }
 
-  // Save refresh token
-  user.refreshToken = refreshToken;
+  if (user.role !== 'student') {
+    const accessToken = generateAccessToken(user._id);
+    const refreshToken = generateRefreshToken(user._id);
+    user.refreshToken = refreshToken;
+    await user.save({ validateBeforeSave: false });
+    setAuthCookies(res, accessToken, refreshToken);
+
+    await logActivity({
+      userId: user._id,
+      action: 'LOGIN',
+      description: `User logged in: ${user.name}`,
+      targetModel: 'User',
+      targetId: user._id,
+      ipAddress: req.ip,
+    });
+
+    const userResponse = await User.findById(user._id).populate('department section');
+    res.status(200).json({
+      success: true,
+      message: 'Login successful',
+      data: {
+        user: userResponse,
+        accessToken,
+        requiresOtp: false,
+      },
+    });
+    return;
+  }
+
+  const otp = createOtp();
+  user.loginOtpHash = hashOtp(otp);
+  user.loginOtpExpiresAt = new Date(Date.now() + otpExpiresInMinutes * 60 * 1000);
   await user.save({ validateBeforeSave: false });
 
-  // Set cookies
-  setAuthCookies(res, accessToken, refreshToken);
+  const loginOtpEmail = buildOtpEmail({
+    title: 'Login Verification',
+    intro: 'Use this one-time code to complete your CertiTrack login.',
+    otp,
+    expiryMinutes: otpExpiresInMinutes,
+    actionLabel: 'login',
+  });
+
+  await sendEmail({
+    to: user.email,
+    subject: 'Your CertiTrack login OTP',
+    ...loginOtpEmail,
+  });
+
+  const challengeToken = issueLoginChallenge(user);
 
   // Log activity
+  await logActivity({
+    userId: user._id,
+    action: 'LOGIN_OTP_SENT',
+    description: `Login OTP sent to: ${user.name}`,
+    targetModel: 'User',
+    targetId: user._id,
+    ipAddress: req.ip,
+  });
+
+  const userResponse = await User.findById(user._id).populate(
+    'department section'
+  );
+
+  res.status(200).json({
+    success: true,
+    message: 'OTP sent to your email',
+    data: {
+      user: userResponse,
+      challengeToken,
+      requiresOtp: true,
+    },
+  });
+});
+
+const verifyLoginOtp = asyncHandler(async (req, res) => {
+  const { challengeToken, otp } = req.body;
+  if (!challengeToken || !otp) {
+    throw new ApiError(400, 'Challenge token and OTP are required');
+  }
+
+  const decoded = jwt.verify(
+    challengeToken,
+    process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET
+  );
+  if (decoded.purpose !== 'login_otp') {
+    throw new ApiError(401, 'Invalid login challenge');
+  }
+
+  const user = await User.findById(decoded.id).select('+loginOtpHash');
+  if (!user) throw new ApiError(401, 'Invalid login challenge');
+
+  if (!user.loginOtpHash || !user.loginOtpExpiresAt || user.loginOtpExpiresAt < new Date()) {
+    throw new ApiError(401, 'OTP expired. Please login again.');
+  }
+
+  if (hashOtp(otp) !== user.loginOtpHash) {
+    throw new ApiError(401, 'Invalid OTP');
+  }
+
+  user.loginOtpHash = undefined;
+  user.loginOtpExpiresAt = undefined;
+  const accessToken = generateAccessToken(user._id);
+  const refreshToken = generateRefreshToken(user._id);
+  user.refreshToken = refreshToken;
+  await user.save({ validateBeforeSave: false });
+  setAuthCookies(res, accessToken, refreshToken);
+
   await logActivity({
     userId: user._id,
     action: 'LOGIN',
@@ -121,11 +243,7 @@ const login = asyncHandler(async (req, res) => {
     ipAddress: req.ip,
   });
 
-  // Respond
-  const userResponse = await User.findById(user._id).populate(
-    'department section'
-  );
-
+  const userResponse = await User.findById(user._id).populate('department section');
   res.status(200).json({
     success: true,
     message: 'Login successful',
@@ -134,6 +252,55 @@ const login = asyncHandler(async (req, res) => {
       accessToken,
     },
   });
+});
+
+const verifyEmail = asyncHandler(async (req, res) => {
+  const { email, otp } = req.body;
+  const user = await User.findOne({ email }).select('+emailVerificationOtpHash');
+  if (!user) throw new ApiError(404, 'User not found');
+
+  if (!user.emailVerificationOtpHash || !user.emailVerificationOtpExpiresAt || user.emailVerificationOtpExpiresAt < new Date()) {
+    throw new ApiError(401, 'Verification code expired. Please request a new code.');
+  }
+
+  if (hashOtp(otp) !== user.emailVerificationOtpHash) {
+    throw new ApiError(401, 'Invalid verification code');
+  }
+
+  user.emailVerified = true;
+  user.emailVerificationOtpHash = undefined;
+  user.emailVerificationOtpExpiresAt = undefined;
+  await user.save({ validateBeforeSave: false });
+
+  res.status(200).json({ success: true, message: 'Email verified successfully' });
+});
+
+const resendEmailVerification = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+  const user = await User.findOne({ email });
+  if (!user) throw new ApiError(404, 'User not found');
+  if (user.emailVerified) throw new ApiError(400, 'Email already verified');
+
+  const otp = createOtp();
+  user.emailVerificationOtpHash = hashOtp(otp);
+  user.emailVerificationOtpExpiresAt = new Date(Date.now() + otpExpiresInMinutes * 60 * 1000);
+  await user.save({ validateBeforeSave: false });
+
+  const verificationEmail = buildOtpEmail({
+    title: 'Verify Your Email',
+    intro: 'Use this code to verify your CertiTrack student account.',
+    otp,
+    expiryMinutes: otpExpiresInMinutes,
+    actionLabel: 'email verification',
+  });
+
+  await sendEmail({
+    to: user.email,
+    subject: 'Verify your CertiTrack email',
+    ...verificationEmail,
+  });
+
+  res.status(200).json({ success: true, message: 'Verification code sent' });
 });
 
 /**
@@ -280,6 +447,9 @@ const changePassword = asyncHandler(async (req, res) => {
 module.exports = {
   register,
   login,
+  verifyLoginOtp,
+  verifyEmail,
+  resendEmailVerification,
   refreshAccessToken,
   logout,
   getMe,

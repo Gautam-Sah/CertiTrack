@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import api from '../services/api';
 import ConfirmModal from '../components/ConfirmModal';
+import ModalShell from '../components/ModalShell';
 import toast from 'react-hot-toast';
 import { HiOutlinePlus, HiOutlinePencil, HiOutlineTrash, HiOutlineX } from 'react-icons/hi';
 
@@ -134,9 +135,8 @@ const ManageDepartments = () => {
 
       {/* Form Modal */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowForm(false)} />
-          <div className="relative bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl animate-fade-in border border-gray-200">
+        <ModalShell onClose={() => setShowForm(false)}>
+          <div className="relative bg-white rounded-2xl p-6 w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto shadow-2xl animate-fade-in border border-gray-200">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-semibold text-primary-900 capitalize">{editing ? 'Edit' : 'Add'} {tab.slice(0, -1)}</h3>
               <button onClick={() => setShowForm(false)} className="text-primary-600 hover:text-primary-800"><HiOutlineX className="w-5 h-5" /></button>
@@ -189,7 +189,7 @@ const ManageDepartments = () => {
               </div>
             </form>
           </div>
-        </div>
+        </ModalShell>
       )}
 
       <ConfirmModal isOpen={delModal.open} onClose={() => setDelModal({open:false,id:null,type:''})} onConfirm={handleDelete}

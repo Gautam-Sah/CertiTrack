@@ -5,6 +5,8 @@ const Certificate = require('../models/Certificate');
 const { asyncHandler, ApiError } = require('../middleware/errorHandler');
 const { uploadToS3, deleteFromS3 } = require('../services/s3Service');
 const { logActivity } = require('../services/activityService');
+const { createNotification } = require('./notificationController');
+const { extractCertificateProof } = require('../services/verificationService');
 
 /**
  * @desc    Upload a certificate
@@ -12,12 +14,30 @@ const { logActivity } = require('../services/activityService');
  * @access  Private (Student)
  */
 const uploadCertificate = asyncHandler(async (req, res) => {
-  if (!req.file) {
+  const certificateFile = req.files?.certificateFile?.[0];
+  const acknowledgementFile = req.files?.acknowledgementFile?.[0];
+
+  if (!certificateFile) {
     throw new ApiError(400, 'Please upload a certificate file');
   }
 
   // Upload file to S3
-  const { fileUrl, fileKey } = await uploadToS3(req.file, 'certificates');
+  const { fileUrl, fileKey } = await uploadToS3(certificateFile, 'certificates');
+
+  let acknowledgementFileUrl;
+  let acknowledgementFileKey;
+  let acknowledgementFileType;
+  let acknowledgementFileSize;
+  if (acknowledgementFile) {
+    const acknowledgement = await uploadToS3(acknowledgementFile, 'certificate-acknowledgements');
+    acknowledgementFileUrl = acknowledgement.fileUrl;
+    acknowledgementFileKey = acknowledgement.fileKey;
+    acknowledgementFileType = acknowledgementFile.originalname
+      .split('.')
+      .pop()
+      .toLowerCase();
+    acknowledgementFileSize = acknowledgementFile.size;
+  }
 
   // Upload preview image if provided
   let previewImageUrl = '';
@@ -31,7 +51,7 @@ const uploadCertificate = asyncHandler(async (req, res) => {
     previewImageKey = preview.fileKey;
   }
 
-  const ext = req.file.originalname.split('.').pop().toLowerCase();
+  const ext = certificateFile.originalname.split('.').pop().toLowerCase();
 
   const certificate = await Certificate.create({
     uploadedBy: req.user._id,
@@ -44,14 +64,20 @@ const uploadCertificate = asyncHandler(async (req, res) => {
     certificateName: req.body.certificateName,
     certificateType: req.body.certificateType,
     issueDate: req.body.issueDate,
+    proofOfCertificateType: req.body.proofOfCertificateType,
+    proofOfCertificateLink: req.body.proofOfCertificateLink,
     issuedBy: req.body.issuedBy,
     description: req.body.description,
     fileUrl,
     fileKey,
     fileType: ext,
-    fileSize: req.file.size,
+    fileSize: certificateFile.size,
     previewImageUrl,
     previewImageKey,
+    ...(acknowledgementFileUrl ? { acknowledgementFileUrl } : {}),
+    ...(acknowledgementFileKey ? { acknowledgementFileKey } : {}),
+    ...(acknowledgementFileType ? { acknowledgementFileType } : {}),
+    ...(acknowledgementFileSize ? { acknowledgementFileSize } : {}),
     status: 'pending',
   });
 
@@ -280,6 +306,9 @@ const deleteCertificate = asyncHandler(async (req, res) => {
   if (certificate.previewImageKey) {
     await deleteFromS3(certificate.previewImageKey);
   }
+  if (certificate.acknowledgementFileKey) {
+    await deleteFromS3(certificate.acknowledgementFileKey);
+  }
 
   await Certificate.findByIdAndDelete(req.params.id);
 
@@ -305,6 +334,7 @@ const deleteCertificate = asyncHandler(async (req, res) => {
  */
 const updateCertificateStatus = asyncHandler(async (req, res) => {
   const { status, reviewNote } = req.body;
+  const trimmedReviewNote = reviewNote?.trim();
 
   if (!['approved', 'rejected'].includes(status)) {
     throw new ApiError(400, 'Status must be either approved or rejected');
@@ -316,7 +346,7 @@ const updateCertificateStatus = asyncHandler(async (req, res) => {
       status,
       reviewedBy: req.user._id,
       reviewedAt: new Date(),
-      reviewNote,
+      reviewNote: trimmedReviewNote,
     },
     { new: true, runValidators: true }
   )
@@ -331,6 +361,23 @@ const updateCertificateStatus = asyncHandler(async (req, res) => {
 
   const action =
     status === 'approved' ? 'CERTIFICATE_APPROVE' : 'CERTIFICATE_REJECT';
+
+  const notificationType =
+    status === 'approved' ? 'certificate_approved' : 'certificate_rejected';
+  const notificationTitle =
+    status === 'approved' ? 'Certificate approved' : 'Certificate rejected';
+  const notificationMessage =
+    status === 'approved'
+      ? `Your certificate "${certificate.certificateName}" has been approved.${trimmedReviewNote ? ` Note: ${trimmedReviewNote}` : ''}`
+      : `Your certificate "${certificate.certificateName}" has been rejected.${trimmedReviewNote ? ` Note: ${trimmedReviewNote}` : ''}`;
+
+  await createNotification({
+    user: certificate.uploadedBy._id,
+    type: notificationType,
+    title: notificationTitle,
+    message: notificationMessage,
+    certificate: certificate._id,
+  });
 
   await logActivity({
     userId: req.user._id,
@@ -348,6 +395,39 @@ const updateCertificateStatus = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * @desc    Manually verify certificate proof
+ * @route   POST /api/certificates/:id/verify
+ * @access  Private (Faculty/Admin)
+ */
+const verifyCertificate = asyncHandler(async (req, res) => {
+  const certificate = await Certificate.findById(req.params.id);
+
+  if (!certificate) {
+    throw new ApiError(404, 'Certificate not found');
+  }
+
+  const result = await extractCertificateProof(certificate);
+  certificate.verificationStatus = result.status;
+  certificate.verificationScore = result.score;
+  certificate.verificationMethod = certificate.proofOfCertificateType;
+  certificate.verificationSummary = result.summary;
+  certificate.verificationNotes = result.notes;
+  certificate.verifiedAt = new Date();
+  certificate.matchedFields = result.matchedFields;
+  certificate.mismatchedFields = result.mismatchedFields;
+  await certificate.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Certificate verification completed',
+    data: {
+      certificate,
+      verification: result,
+    },
+  });
+});
+
 module.exports = {
   uploadCertificate,
   getCertificates,
@@ -355,4 +435,5 @@ module.exports = {
   updateCertificate,
   deleteCertificate,
   updateCertificateStatus,
+  verifyCertificate,
 };

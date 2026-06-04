@@ -4,7 +4,12 @@
 import { useState, useEffect } from "react"
 import { Link } from "react-router-dom"
 import { useDispatch, useSelector } from "react-redux"
-import { registerUser, clearError } from "../store/slices/authSlice"
+import {
+  registerUser,
+  verifyEmail,
+  resendEmailVerification,
+  clearError,
+} from "../store/slices/authSlice"
 import api from "../services/api"
 import toast from "react-hot-toast"
 import {
@@ -20,6 +25,7 @@ const RegisterPage = () => {
   const [showPw, setShowPw] = useState(false)
   const [departments, setDepartments] = useState([])
   const [sections, setSections] = useState([])
+  const [verificationStage, setVerificationStage] = useState(false)
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -30,6 +36,7 @@ const RegisterPage = () => {
     semester: "",
     phone: "",
   })
+  const [verification, setVerification] = useState({ email: "", otp: "" })
 
   useEffect(() => {
     api
@@ -54,9 +61,43 @@ const RegisterPage = () => {
     dispatch(clearError())
     const result = await dispatch(registerUser(form))
     if (registerUser.fulfilled.match(result)) {
-      toast.success("Registration successful!")
+      setVerification({ email: form.email, otp: "" })
+      setVerificationStage(true)
+      toast.success("Verification code sent to your email")
     } else {
       toast.error(result.payload || "Registration failed")
+    }
+  }
+
+  const handleVerifyEmail = async (e) => {
+    e.preventDefault()
+    dispatch(clearError())
+    const result = await dispatch(verifyEmail(verification))
+    if (verifyEmail.fulfilled.match(result)) {
+      toast.success("Email verified successfully. You can now log in.")
+      setVerificationStage(false)
+      setForm({
+        name: "",
+        email: "",
+        password: "",
+        usn: "",
+        department: "",
+        section: "",
+        semester: "",
+        phone: "",
+      })
+      setVerification({ email: "", otp: "" })
+    } else {
+      toast.error(result.payload || "Email verification failed")
+    }
+  }
+
+  const handleResend = async () => {
+    const result = await dispatch(resendEmailVerification({ email: verification.email }))
+    if (resendEmailVerification.fulfilled.match(result)) {
+      toast.success("Verification code resent")
+    } else {
+      toast.error(result.payload || "Failed to resend code")
     }
   }
 
@@ -86,7 +127,8 @@ const RegisterPage = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      {!verificationStage ? (
+        <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelClass}>Full Name *</label>
@@ -221,7 +263,43 @@ const RegisterPage = () => {
         >
           {isLoading ? "Creating account..." : "Create Account"}
         </button>
-      </form>
+        </form>
+      ) : (
+        <form onSubmit={handleVerifyEmail} className="space-y-4">
+          <div className="p-4 rounded-xl bg-primary-50 border border-primary-200 text-sm text-primary-700">
+            We sent a verification code to <strong>{verification.email}</strong>.
+          </div>
+          <div>
+            <label className={labelClass}>Verification Code *</label>
+            <input
+              type="text"
+              value={verification.otp}
+              onChange={(e) => setVerification({ ...verification, otp: e.target.value })}
+              className={inputClass}
+              placeholder="123456"
+              inputMode="numeric"
+              maxLength={6}
+              required
+            />
+          </div>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={handleResend}
+              className="flex-1 py-3.5 rounded-xl border border-dark-300 text-dark-700 hover:bg-dark-50 font-semibold"
+            >
+              Resend Code
+            </button>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="flex-1 py-3.5 bg-gradient-to-r from-primary-600 to-primary-700 hover:from-primary-700 hover:to-primary-800 text-white font-semibold rounded-xl transition-all disabled:opacity-50 shadow-lg shadow-primary-600/10"
+            >
+              {isLoading ? "Verifying..." : "Verify Email"}
+            </button>
+          </div>
+        </form>
+      )}
 
       <p className="text-center text-dark-600 text-sm mt-6">
         Already have an account?{" "}

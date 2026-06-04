@@ -1,5 +1,6 @@
 // CertiTrack - Confirmation Modal
 import { HiOutlineExclamation, HiOutlineX } from 'react-icons/hi';
+import ModalShell from './ModalShell';
 
 const ConfirmModal = ({ isOpen, onClose, onConfirm, title, message, confirmText = 'Confirm', type = 'danger' }) => {
   if (!isOpen) return null;
@@ -11,9 +12,8 @@ const ConfirmModal = ({ isOpen, onClose, onConfirm, title, message, confirmText 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl animate-fade-in border border-gray-200">
+    <ModalShell onClose={onClose}>
+      <div className="relative bg-white rounded-2xl p-6 w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto shadow-2xl animate-fade-in border border-gray-200">
         <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
           <HiOutlineX className="w-5 h-5" />
         </button>
@@ -35,7 +35,7 @@ const ConfirmModal = ({ isOpen, onClose, onConfirm, title, message, confirmText 
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

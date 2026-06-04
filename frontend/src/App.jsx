@@ -16,6 +16,7 @@ import AuthLayout from './layouts/AuthLayout';
 // Pages
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
+import LoginOtpPage from './pages/LoginOtpPage';
 import RegisterPage from './pages/RegisterPage';
 import StudentDashboard from './pages/StudentDashboard';
 import FacultyDashboard from './pages/FacultyDashboard';
@@ -23,6 +24,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import UploadCertificate from './pages/UploadCertificate';
 import CertificateDetails from './pages/CertificateDetails';
 import CertificatesPage from './pages/CertificatesPage';
+import NotificationsPage from './pages/NotificationsPage';
 import UserManagement from './pages/UserManagement';
 import ProfilePage from './pages/ProfilePage';
 import ManageDepartments from './pages/ManageDepartments';
@@ -78,6 +80,7 @@ function AppContent() {
         <Route path="/" element={<LandingPage />} />
         <Route element={<AuthLayout />}>
           <Route path="/login" element={!isAuthenticated ? <LoginPage /> : <Navigate to={getDashboardRedirect()} />} />
+          <Route path="/login/otp" element={!isAuthenticated ? <LoginOtpPage /> : <Navigate to={getDashboardRedirect()} />} />
           <Route path="/register" element={!isAuthenticated ? <RegisterPage /> : <Navigate to={getDashboardRedirect()} />} />
         </Route>
 
@@ -87,6 +90,7 @@ function AppContent() {
             <Route path="/student/dashboard" element={<StudentDashboard />} />
             <Route path="/student/upload" element={<UploadCertificate />} />
             <Route path="/student/certificates" element={<CertificatesPage />} />
+            <Route path="/student/notifications" element={<NotificationsPage />} />
             <Route path="/student/profile" element={<ProfilePage />} />
           </Route>
         </Route>
